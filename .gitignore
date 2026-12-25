@@ -1,0 +1,24 @@
+# Environment files
+.env
+.env.*
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Binaries & build artifacts
+/bin/
+playground
+*.exe
+*.test
+*.out
+coverage.html
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
