@@ -174,3 +174,69 @@ func TestRankModelsAndLimit(t *testing.T) {
 		t.Errorf("unexpected top2: %+v", top2)
 	}
 }
+
+func TestIsPostgresDriver(t *testing.T) {
+	cases := []struct {
+		name     string
+		typeName string
+		pkgPath  string
+		want     bool
+	}{
+		{
+			name:     "pgx v5 stdlib",
+			typeName: "*stdlib.Driver",
+			pkgPath:  "github.com/jackc/pgx/v5/stdlib",
+			want:     true,
+		},
+		{
+			name:     "pgx v4 stdlib",
+			typeName: "*stdlib.Driver",
+			pkgPath:  "github.com/jackc/pgx/v4/stdlib",
+			want:     true,
+		},
+		{
+			name:     "lib/pq",
+			typeName: "*pq.Driver",
+			pkgPath:  "github.com/lib/pq",
+			want:     true,
+		},
+		{
+			name:     "bun pgdriver",
+			typeName: "*pgdriver.Driver",
+			pkgPath:  "github.com/uptrace/bun/driver/pgdriver",
+			want:     true,
+		},
+		{
+			name:     "modernc sqlite",
+			typeName: "*sqlite.Driver",
+			pkgPath:  "modernc.org/sqlite",
+			want:     false,
+		},
+		{
+			name:     "mattn go-sqlite3",
+			typeName: "*sqlite3.SQLiteDriver",
+			pkgPath:  "github.com/mattn/go-sqlite3",
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isPostgresDriver(tc.typeName, tc.pkgPath); got != tc.want {
+				t.Errorf("isPostgresDriver(%q, %q) = %v, want %v", tc.typeName, tc.pkgPath, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPlaceholderWithSQLite(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	defer db.Close()
+
+	if got := placeholder(db, 1); got != "?" {
+		t.Errorf("placeholder(sqlite, 1) = %q, want %q", got, "?")
+	}
+}

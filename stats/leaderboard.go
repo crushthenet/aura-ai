@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -356,9 +357,42 @@ func median(vals []float64) float64 {
 }
 
 func placeholder(db *sql.DB, index int) string {
-	driverType := strings.ToLower(fmt.Sprintf("%T", db.Driver()))
-	if strings.Contains(driverType, "pg") || strings.Contains(driverType, "pq") || strings.Contains(driverType, "postgres") {
+	if db == nil {
+		return "?"
+	}
+	typeName, pkgPath := driverIdentity(db.Driver())
+	if isPostgresDriver(typeName, pkgPath) {
 		return fmt.Sprintf("$%d", index)
 	}
 	return "?"
+}
+
+func driverIdentity(d any) (typeName, pkgPath string) {
+	if d == nil {
+		return "", ""
+	}
+	t := reflect.TypeOf(d)
+	typeName = t.String()
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	pkgPath = t.PkgPath()
+	return typeName, pkgPath
+}
+
+func isPostgresDriver(typeName, pkgPath string) bool {
+	lt := strings.ToLower(typeName)
+	lp := strings.ToLower(pkgPath)
+
+	for _, needle := range []string{"pgx", "postgres", "lib/pq", "pgdriver"} {
+		if strings.Contains(lp, needle) {
+			return true
+		}
+	}
+	for _, needle := range []string{"pg", "pq", "postgres"} {
+		if strings.Contains(lt, needle) {
+			return true
+		}
+	}
+	return false
 }
