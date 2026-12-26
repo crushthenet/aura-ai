@@ -9,6 +9,7 @@ A zero-dependency `net/http` OpenRouter client with built-in async model observa
 - `github.com/crushthenet/aura-ai` (`auraai`) — OpenRouter client (`Complete`, `Stream`, `CompleteJSON[T]`, `RecordFeedback`)
 - `github.com/crushthenet/aura-ai/sink` — `LogSink`, `SQLiteSink`, `PostgresSink` (all accept stdlib `*sql.DB`; bring your own DB driver)
 - `github.com/crushthenet/aura-ai/stats` — `GetModelStats`, `RankModels`, `Weights`
+- `github.com/crushthenet/aura-ai/router` — `AdaptiveRouter` (`SelectModel`, `SelectModels`: cold-start + Top-N + epsilon-greedy)
 
 ## Quick Start
 
@@ -129,3 +130,26 @@ Both `sink.NewSQLiteSink(db)` and `sink.NewPostgresSink(db)` automatically run `
 
 - `stats.GetModelStats(ctx, db, useCase)` — returns `[]stats.ModelStats` (`CallCount`, `SuccessRate`, `AvgTTFTMs`, `MedianTTFTMs`, `AvgLatencyMs`, `AvgTokensPerSec`, `AvgCostUSD`, `TotalSpendUSD`, `FeedbackCount`, `AvgFeedback`).
 - `stats.RankModels(ctx, db, stats.RankQuery{...})` — normalizes feedback (higher better), median TTFT (lower better), avg cost (lower better), and reliability (higher better) using `Weights` (`DefaultWeights()`: Feedback `0.45`, Speed `0.25`, Cost `0.20`, Reliability `0.10`).
+
+## Adaptive Router (`router`)
+
+Select models automatically using cold-start prioritization, Top-N exploitation, and epsilon-greedy exploration backed by `stats.RankModels`:
+
+```go
+r, err := router.New(router.Config{
+    DB:               db,
+    Candidates:       []string{"moonshotai/kimi-k3.2-flash", "mistralai/mistral-5-flash", "tencent/hy4.1-flash", "meta/muse-ember-1.1", "~google/gemini-helium-latest"},
+    Weights:          stats.DefaultWeights(),
+    TopN:             3,                // default: 3
+    MinCallsPerModel: 3,                // default: 3 (cold-start threshold)
+    Epsilon:          0.15,             // default: 0.15 (set DisableExplore: true for 0%)
+    CacheTTL:         30 * time.Second, // optional ranking cache
+})
+
+// Single model pick
+sel, err := r.SelectModel(ctx, "idea_to_prompts")
+// sel.Model, sel.Reason ("cold_start" | "explore" | "exploit"), sel.Score, sel.Calls
+
+// Multi-model pick (e.g. parallel fan-out)
+sels, err := r.SelectModels(ctx, "idea_to_prompts", 3)
+```
