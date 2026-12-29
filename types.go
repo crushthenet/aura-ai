@@ -35,10 +35,39 @@ type Config struct {
 	TelemetryBufferSize int
 }
 
+// Tool describes a callable function tool passed to OpenRouter.
+type Tool struct {
+	Type     string       `json:"type"` // "function"
+	Function ToolFunction `json:"function"`
+}
+
+// ToolFunction defines a function tool's name, description, and JSON Schema parameters.
+type ToolFunction struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Parameters  any    `json:"parameters,omitempty"`
+}
+
+// ToolCall represents a native structured tool invocation returned by the model.
+type ToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"` // "function"
+	Function ToolCallFunction `json:"function"`
+}
+
+// ToolCallFunction carries the invoked function name and JSON-encoded arguments.
+type ToolCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
 // Message represents a single chat message.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	Name       string     `json:"name,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
 // ResponseFormat controls structured output formatting on OpenRouter.
@@ -71,6 +100,11 @@ type Request struct {
 	Stop           []string
 	ResponseFormat *ResponseFormat
 
+	// Tools registers native function tools the model may invoke.
+	Tools []Tool
+	// ToolChoice controls tool selection ("auto", "none", "required", or a specific tool object).
+	ToolChoice any
+
 	// ExtraBody allows passing additional OpenRouter-specific top-level fields.
 	ExtraBody map[string]any
 }
@@ -92,6 +126,7 @@ type Response struct {
 	ModelRequested string
 	ModelServed    string
 	Content        string
+	ToolCalls      []ToolCall
 	FinishReason   string
 	Usage          Usage
 	TTFTMs         int64

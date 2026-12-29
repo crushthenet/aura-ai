@@ -172,6 +172,8 @@ func (c *Client) Stream(ctx context.Context, req Request, onChunk func(string) e
 
 	var (
 		contentBuilder strings.Builder
+		toolCallAcc    = map[int]*ToolCall{}
+		maxToolIdx     = -1
 		genID          string
 		modelServed    string
 		finishReason   string
@@ -231,6 +233,35 @@ func (c *Client) Stream(ctx context.Context, req Request, onChunk func(string) e
 			if choice.FinishReason != "" {
 				finishReason = choice.FinishReason
 			}
+			if len(choice.Delta.ToolCalls) > 0 {
+				if !gotFirstToken {
+					ttftMs = time.Since(start).Milliseconds()
+					gotFirstToken = true
+				}
+				for _, dtc := range choice.Delta.ToolCalls {
+					idx := dtc.Index
+					if idx > maxToolIdx {
+						maxToolIdx = idx
+					}
+					acc, exists := toolCallAcc[idx]
+					if !exists {
+						acc = &ToolCall{Type: "function"}
+						toolCallAcc[idx] = acc
+					}
+					if dtc.ID != "" {
+						acc.ID += dtc.ID
+					}
+					if dtc.Type != "" {
+						acc.Type = dtc.Type
+					}
+					if dtc.Function.Name != "" {
+						acc.Function.Name += dtc.Function.Name
+					}
+					if dtc.Function.Arguments != "" {
+						acc.Function.Arguments += dtc.Function.Arguments
+					}
+				}
+			}
 			if choice.Delta.Content != "" {
 				if !gotFirstToken {
 					ttftMs = time.Since(start).Milliseconds()
@@ -275,12 +306,20 @@ func (c *Client) Stream(ctx context.Context, req Request, onChunk func(string) e
 	metric := c.buildMetric(callID, genID, req, served, ttftMs, totalMs, usage, StatusSuccess, lastHTTPCode, "", attemptCount, start)
 	c.emitMetric(metric)
 
+	var toolCalls []ToolCall
+	for i := 0; i <= maxToolIdx; i++ {
+		if tc, ok := toolCallAcc[i]; ok {
+			toolCalls = append(toolCalls, *tc)
+		}
+	}
+
 	return &Response{
 		CallID:         callID,
 		GenerationID:   genID,
 		ModelRequested: req.Model,
 		ModelServed:    served,
 		Content:        contentBuilder.String(),
+		ToolCalls:      toolCalls,
 		FinishReason:   finishReason,
 		Usage:          usage,
 		TTFTMs:         ttftMs,
@@ -364,8 +403,10 @@ func (c *Client) complete(ctx context.Context, req Request) (*Response, *CallMet
 	}
 
 	var content, finishReason string
+	var toolCalls []ToolCall
 	if len(orResp.Choices) > 0 {
 		content = orResp.Choices[0].Message.Content
+		toolCalls = orResp.Choices[0].Message.ToolCalls
 		finishReason = orResp.Choices[0].FinishReason
 	}
 
@@ -384,6 +425,7 @@ func (c *Client) complete(ctx context.Context, req Request) (*Response, *CallMet
 		ModelRequested: req.Model,
 		ModelServed:    served,
 		Content:        content,
+		ToolCalls:      toolCalls,
 		FinishReason:   finishReason,
 		Usage:          usage,
 		TTFTMs:         totalMs,
@@ -553,6 +595,12 @@ func buildRequestPayload(req Request, model string, stream bool) map[string]any 
 	if req.ResponseFormat != nil {
 		payload["response_format"] = req.ResponseFormat
 	}
+	if len(req.Tools) > 0 {
+		payload["tools"] = req.Tools
+	}
+	if req.ToolChoice != nil {
+		payload["tool_choice"] = req.ToolChoice
+	}
 	return payload
 }
 
@@ -686,12 +734,20 @@ type openRouterResponse struct {
 	Error *openRouterError `json:"error"`
 }
 
+type openRouterStreamToolCallDelta struct {
+	Index    int              `json:"index"`
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function ToolCallFunction `json:"function"`
+}
+
 type openRouterStreamChunk struct {
 	ID      string `json:"id"`
 	Model   string `json:"model"`
 	Choices []struct {
 		Delta struct {
-			Content string `json:"content"`
+			Content   string                          `json:"content"`
+			ToolCalls []openRouterStreamToolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
