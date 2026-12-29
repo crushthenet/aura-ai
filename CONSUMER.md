@@ -109,6 +109,28 @@ err := ai.RecordFeedback(ctx, resp.CallID, 5.0, "clear and concise")
 ```
 FIFO-ordered behind prior metric writes so calling it immediately after `Complete`/`Stream` will not race against the telemetry `INSERT`.
 
+## Native Tool Calling (`v0.3.0+`)
+
+Both `Complete` and `Stream` support OpenRouter's native function calling (`Tools`, `ToolChoice`, `Message.ToolCalls`/`ToolCallID`, and `Response.ToolCalls`):
+
+```go
+resp, err := ai.Stream(ctx, auraai.Request{
+    UseCase:    "agent_step",
+    Model:      "google/gemini-2.5-flash",
+    Messages:   messages,
+    ToolChoice: "auto",
+    Tools: []auraai.Tool{{
+        Type: "function",
+        Function: auraai.ToolFunction{
+            Name:        "read_file",
+            Description: "Read a file from disk",
+            Parameters:  map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}},
+        },
+    }},
+}, onChunk)
+// Inspect resp.ToolCalls, then append assistant message + role:"tool" results with ToolCallID
+```
+
 ## Opt-In Fallbacks
 
 Fallbacks are **disabled by default** so benchmark metrics stay pure. To opt in for production resilience, populate `Request.Fallbacks`:
